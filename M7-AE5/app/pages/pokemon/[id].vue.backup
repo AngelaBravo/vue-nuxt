@@ -1,0 +1,406 @@
+<template>
+  <div class="pokemon-detail-page">
+    <!-- Back button -->
+    <v-row class="mb-4">
+      <v-col cols="12">
+        <v-btn @click="$router.back()" color="primary" variant="outlined">
+          <v-icon left>mdi-arrow-left</v-icon>
+          Volver a la galería
+        </v-btn>
+      </v-col>
+    </v-row>
+
+    <!-- Loading state -->
+    <v-row v-if="pending" class="justify-center">
+      <v-col cols="12" class="text-center">
+        <v-progress-circular
+          indeterminate
+          color="primary"
+          size="64"
+        ></v-progress-circular>
+        <p class="mt-4">Cargando información del Pokémon...</p>
+      </v-col>
+    </v-row>
+
+    <!-- Error state -->
+    <v-row v-else-if="error" class="justify-center">
+      <v-col cols="12" md="6">
+        <v-alert type="error" class="mb-4">
+          {{ error }}
+        </v-alert>
+        <v-btn @click="refresh" color="primary" block>
+          Intentar de nuevo
+        </v-btn>
+      </v-col>
+    </v-row>
+
+    <!-- Pokemon details -->
+    <div v-else-if="pokemon" class="pokemon-details">
+      <!-- Hero section with Pokemon image -->
+      <v-row class="pokemon-hero mb-6">
+        <v-col cols="12" md="6" class="text-center">
+          <v-img
+            :src="pokemonImageUrl"
+            :alt="capitalize(pokemon.name)"
+            class="pokemon-main-image mx-auto"
+            max-width="400"
+          >
+            <template v-slot:placeholder>
+              <v-row class="fill-height ma-0" align="center" justify="center">
+                <v-progress-circular indeterminate color="grey"></v-progress-circular>
+              </v-row>
+            </template>
+          </v-img>
+        </v-col>
+        
+        <v-col cols="12" md="6">
+          <div class="pokemon-info">
+            <h1 class="display-2 font-weight-bold mb-2">
+              {{ capitalize(pokemon.name) }}
+            </h1>
+            <p class="headline mb-4 text-grey">
+              #{{ pokemon.id.toString().padStart(3, '0') }}
+            </p>
+            
+            <!-- Types -->
+            <div class="types-section mb-4">
+              <h3 class="mb-2">Tipos</h3>
+              <v-chip
+                v-for="type in formatPokemonTypes(pokemon.types)"
+                :key="type"
+                :color="getTypeColor(type)"
+                dark
+                large
+                class="ma-1"
+              >
+                {{ type }}
+              </v-chip>
+            </div>
+
+            <!-- Basic info -->
+            <v-row class="basic-info">
+              <v-col cols="6">
+                <v-card class="info-card">
+                  <v-card-title class="text-center">Altura</v-card-title>
+                  <v-card-text class="text-center">
+                    <span class="display-1">{{ pokemon.height / 10 }}m</span>
+                  </v-card-text>
+                </v-card>
+              </v-col>
+              <v-col cols="6">
+                <v-card class="info-card">
+                  <v-card-title class="text-center">Peso</v-card-title>
+                  <v-card-text class="text-center">
+                    <span class="display-1">{{ pokemon.weight / 10 }}kg</span>
+                  </v-card-text>
+                </v-card>
+              </v-col>
+            </v-row>
+          </div>
+        </v-col>
+      </v-row>
+
+      <!-- Stats section -->
+      <v-row class="mb-6">
+        <v-col cols="12">
+          <v-card class="stats-card">
+            <v-card-title class="text-center mb-4">
+              <h2>Estadísticas Base</h2>
+            </v-card-title>
+            <v-card-text>
+              <div v-for="stat in pokemon.stats" :key="stat.stat.name" class="stat-row mb-3">
+                <v-row align="center">
+                  <v-col cols="4">
+                    <strong>{{ formatStatName(stat.stat.name) }}</strong>
+                  </v-col>
+                  <v-col cols="2" class="text-right">
+                    <span class="stat-value">{{ stat.base_stat }}</span>
+                  </v-col>
+                  <v-col cols="6">
+                    <v-progress-linear
+                      :model-value="stat.base_stat"
+                      :max="200"
+                      :color="getStatColor(stat.base_stat)"
+                      height="20"
+                      class="stat-bar"
+                    >
+                      <template v-slot:default>
+                        <span class="stat-bar-text">{{ stat.base_stat }}</span>
+                      </template>
+                    </v-progress-linear>
+                  </v-col>
+                </v-row>
+              </div>
+            </v-card-text>
+          </v-card>
+        </v-col>
+      </v-row>
+
+      <!-- Abilities section -->
+      <v-row class="mb-6">
+        <v-col cols="12">
+          <v-card class="abilities-card">
+            <v-card-title class="text-center mb-4">
+              <h2>Habilidades</h2>
+            </v-card-title>
+            <v-card-text>
+              <v-row>
+                <v-col
+                  v-for="ability in pokemon.abilities"
+                  :key="ability.ability.name"
+                  cols="12"
+                  sm="6"
+                  md="4"
+                >
+                  <v-chip
+                    :color="ability.is_hidden ? 'secondary' : 'primary'"
+                    dark
+                    large
+                    block
+                    class="ability-chip"
+                  >
+                    {{ capitalize(ability.ability.name.replace('-', ' ')) }}
+                    <v-tooltip
+                      v-if="ability.is_hidden"
+                      activator="parent"
+                      location="top"
+                    >
+                      Habilidad Oculta
+                    </v-tooltip>
+                  </v-chip>
+                </v-col>
+              </v-row>
+            </v-card-text>
+          </v-card>
+        </v-col>
+      </v-row>
+
+      <!-- Experience section -->
+      <v-row>
+        <v-col cols="12" md="6">
+          <v-card class="exp-card">
+            <v-card-title class="text-center">Experiencia Base</v-card-title>
+            <v-card-text class="text-center">
+              <span class="display-1">{{ pokemon.base_experience || 'N/A' }}</span>
+            </v-card-text>
+          </v-card>
+        </v-col>
+        <v-col cols="12" md="6">
+          <v-card class="sprites-card">
+            <v-card-title class="text-center">Sprites</v-card-title>
+            <v-card-text class="text-center">
+              <v-row justify="center">
+                <v-col cols="6" v-if="pokemon.sprites.front_default">
+                  <v-img
+                    :src="pokemon.sprites.front_default"
+                    alt="Normal"
+                    class="sprite-img"
+                  ></v-img>
+                  <p class="caption">Normal</p>
+                </v-col>
+                <v-col cols="6" v-if="pokemon.sprites.front_shiny">
+                  <v-img
+                    :src="pokemon.sprites.front_shiny"
+                    alt="Shiny"
+                    class="sprite-img"
+                  ></v-img>
+                  <p class="caption">Shiny</p>
+                </v-col>
+              </v-row>
+            </v-card-text>
+          </v-card>
+        </v-col>
+      </v-row>
+    </div>
+  </v-container>
+</template>
+
+<script setup lang="ts">
+import type { Pokemon } from '~/composables/usePokemonAPI'
+
+const route = useRoute()
+const { 
+  fetchPokemon, 
+  getPokemonImageUrl,
+  capitalize,
+  formatPokemonTypes,
+  getTypeColor 
+} = usePokemonAPI()
+
+// Get Pokemon ID from route params
+const pokemonId = computed(() => {
+  return Array.isArray(route.params.id) ? route.params.id[0] : route.params.id
+})
+
+// Reactive state
+const pokemon = ref<Pokemon | null>(null)
+const pending = ref(true)
+const error = ref<string | null>(null)
+
+// Computed properties
+const pokemonImageUrl = computed(() => {
+  return pokemon.value ? getPokemonImageUrl(pokemon.value.id) : ''
+})
+
+// Methods
+const loadPokemonData = async () => {
+  try {
+    pending.value = true
+    error.value = null
+    
+    if (!pokemonId.value) {
+      throw new Error('ID de Pokémon no válido')
+    }
+    
+    const data = await fetchPokemon(pokemonId.value)
+    pokemon.value = data
+    
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : 'Error al cargar el Pokémon'
+    console.error('Error loading Pokemon details:', err)
+  } finally {
+    pending.value = false
+  }
+}
+
+const refresh = () => {
+  loadPokemonData()
+}
+
+const formatStatName = (statName: string): string => {
+  const statNames: Record<string, string> = {
+    'hp': 'HP',
+    'attack': 'Ataque',
+    'defense': 'Defensa',
+    'special-attack': 'At. Especial',
+    'special-defense': 'Def. Especial',
+    'speed': 'Velocidad'
+  }
+  return statNames[statName] || capitalize(statName)
+}
+
+const getStatColor = (value: number): string => {
+  if (value >= 120) return 'success'
+  if (value >= 80) return 'warning'
+  if (value >= 50) return 'info'
+  return 'error'
+}
+
+// Initialize data
+onMounted(() => {
+  loadPokemonData()
+})
+
+// Watch for route changes
+watch(() => route.params.id, () => {
+  loadPokemonData()
+})
+
+// SEO
+useHead(() => ({
+  title: pokemon.value ? `${capitalize(pokemon.value.name)} - Pokédex` : 'Cargando Pokémon...',
+  meta: [
+    { 
+      name: 'description', 
+      content: pokemon.value 
+        ? `Información detallada de ${capitalize(pokemon.value.name)}, incluyendo estadísticas, habilidades y tipos.`
+        : 'Cargando información del Pokémon...'
+    }
+  ]
+}))
+</script>
+
+<style scoped>
+.pokemon-detail {
+  min-height: 100vh;
+  padding-bottom: 2rem;
+}
+
+.pokemon-hero {
+  background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+  padding: 2rem;
+  margin: -24px -24px 2rem -24px;
+  border-radius: 0 0 16px 16px;
+  color: white;
+}
+
+.pokemon-main-image {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  padding: 1rem;
+}
+
+.pokemon-info {
+  padding: 2rem 1rem;
+}
+
+.info-card,
+.stats-card,
+.abilities-card,
+.exp-card,
+.sprites-card {
+  height: 100%;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+.types-section .v-chip {
+  margin: 0.25rem;
+}
+
+.stat-row {
+  margin-bottom: 0.5rem;
+}
+
+.stat-value {
+  font-weight: bold;
+  font-size: 1.1em;
+}
+
+.stat-bar {
+  border-radius: 10px;
+}
+
+.stat-bar-text {
+  color: white;
+  font-weight: bold;
+  font-size: 0.75em;
+}
+
+.ability-chip {
+  margin: 0.25rem;
+  height: 40px;
+}
+
+.sprite-img {
+  max-width: 96px;
+  margin: 0 auto;
+}
+
+.basic-info .info-card {
+  text-align: center;
+}
+
+@media (max-width: 960px) {
+  .pokemon-hero {
+    padding: 1rem;
+  }
+  
+  .pokemon-info {
+    padding: 1rem 0.5rem;
+  }
+  
+  .display-2 {
+    font-size: 2rem !important;
+  }
+}
+
+@media (max-width: 600px) {
+  .stat-row .v-col:first-child {
+    font-size: 0.9em;
+  }
+  
+  .basic-info .display-1 {
+    font-size: 1.5rem !important;
+  }
+}
+</style>
